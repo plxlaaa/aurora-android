@@ -1,0 +1,165 @@
+package com.aurora.mobile.env
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.ArrayBlockingQueue
+
+/**
+ * Foreground service hosting the Aurora server inside the Ubuntu proot
+ * environment, with a watchdog that restarts the process if it dies.
+ */
+class AuroraService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var process: Process? = null
+    private var watchdog: Job? = null
+    private var restarts = 0
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundNotification()
+        if (process?.isAlive != true) spawnAurora()
+        startWatchdog()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        watchdog?.cancel()
+        process?.destroy()
+        process = null
+        instance = null
+        super.onDestroy()
+    }
+
+    private fun startForegroundNotification() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Aurora backend", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Aurora")
+            .setContentText("Local Ubuntu environment running")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setOngoing(true)
+            .build()
+        startForeground(NOTIFY_ID, notification)
+    }
+
+    private fun spawnAurora() {
+        val proot = EnvManager.prootBin(this)
+        val rootfs = EnvManager.rootfsDir(this)
+        val aurora = EnvManager.auroraBin(this)
+        if (!proot.exists() || !aurora.exists()) {
+            appendLog("ERROR: environment binaries missing; run repair")
+            return
+        }
+        appendLog("spawning aurora serve via proot…")
+        process = ProcessBuilder()
+            .apply {
+                environment().apply {
+                    put("HOME", "/root")
+                    put("PATH", "/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin")
+                    put("TMPDIR", "/tmp")
+                    put("PROOT_NO_SECCOMP", "1")
+                    put("PROOT_TMP_DIR", filesDir.absolutePath)
+                    put("AURORA_VERSION", versionName())
+                }
+                command(
+                    listOf(
+                        proot.absolutePath,
+                        "-R", rootfs.absolutePath,
+                        "-b", "/dev",
+                        "-b", "/proc",
+                        aurora.absolutePath,
+                        "serve",
+                        "--addr", "127.0.0.1:${EnvManager.AURORA_PORT}",
+                        "--work", "/root/workspace",
+                    )
+                )
+                redirectErrorStream(true)
+            }
+            .directory(filesDir)
+            .start()
+
+        // Drain stdout/stderr so the pipe never blocks, keep a ring buffer.
+        scope.launch {
+            val input = process?.inputStream ?: return@launch
+            input.bufferedReader().forEachLine { line -> appendLog(line) }
+        }
+    }
+
+    private fun startWatchdog() {
+        watchdog?.cancel()
+        watchdog = scope.launch {
+            while (isActive) {
+                delay(5_000)
+                val p = process
+                if (p == null || !p.isAlive) {
+                    restarts++
+                    if (restarts > MAX_RESTARTS) {
+                        appendLog("watchdog: giving up after $MAX_RESTARTS restarts")
+                        break
+                    }
+                    appendLog("watchdog: process died, restarting ($restarts/$MAX_RESTARTS)")
+                    spawnAurora()
+                }
+            }
+        }
+    }
+
+    private fun versionName(): String =
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "dev"
+
+    private fun appendLog(line: String) {
+        logBuffer.offer(line)
+        while (logBuffer.size > LOG_LINES) logBuffer.poll()
+        android.util.Log.i("Aurora", line)
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "aurora_service"
+        private const val NOTIFY_ID = 1
+        private const val MAX_RESTARTS = 3
+        private const val LOG_LINES = 300
+        private val logBuffer = ArrayBlockingQueue<String>(LOG_LINES)
+
+        @Volatile var instance: AuroraService? = null
+            private set
+
+        val isRunning: Boolean get() = instance?.process?.isAlive == true
+
+        fun snapshotLog(): List<String> = synchronized(logBuffer) { logBuffer.toList() }
+
+        fun start(context: Context) {
+            val intent = Intent(context, AuroraService::class.java)
+            context.startForegroundService(intent)
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, AuroraService::class.java))
+        }
+    }
+}

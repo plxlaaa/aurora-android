@@ -1,0 +1,14 @@
+# Android build
+.gradle/
+build/
+local.properties
+app/build/
+
+# Big binary assets are fetched by CI; keep repo slim.
+app/src/main/assets/
+
+# Staging dir for local asset downloads
+assets-tmp/
+
+.idea/
+*.iml

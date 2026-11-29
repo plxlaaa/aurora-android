@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Aurora glyph: stylized A with terminal prompt caret -->
+    <path
+        android:fillColor="#5EEAD4"
+        android:pathData="M40,72 L54,36 L68,72 M46,60 L62,60"
+        android:strokeColor="#5EEAD4"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#5EEAD4"
+        android:pathData="M30,76 L38,76 L34,80 Z" />
+</vector>

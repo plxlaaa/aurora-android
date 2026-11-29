@@ -1,0 +1,83 @@
+name: build-apk
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Checkout aurora backend source
+        uses: actions/checkout@v4
+        with:
+          repository: plxlaaa/aurora
+          ref: master
+          token: ${{ secrets.AURORA_TOKEN }}
+          path: aurora-src
+
+      - name: Build aurora server binary (linux/arm64)
+        working-directory: aurora-src
+        run: |
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X github.com/plxlaaa/aurora/internal/version.Version=${GITHUB_REF_NAME#v}-android" \
+            -o ../assets-tmp/aurora-arm64 ./cmd/aurora
+          file ../assets-tmp/aurora-arm64
+
+      - name: Fetch proot (static aarch64)
+        run: |
+          curl -sL --max-time 60 -o assets-tmp/proot-arm64 \
+            "https://cdn.jsdelivr.net/gh/proot-me/proot-static-build@master/static/proot-arm64"
+          file assets-tmp/proot-arm64
+
+      - name: Fetch Ubuntu base rootfs (22.04 arm64)
+        run: |
+          curl -sL --max-time 300 -o assets-tmp/rootfs.tar.gz \
+            "https://cdimage.ubuntu.com/ubuntu-base/releases/22.04/release/ubuntu-base-22.04.5-base-arm64.tar.gz"
+          ls -la assets-tmp/
+
+      - name: Stage assets into APK
+        run: |
+          mkdir -p app/src/main/assets
+          cp assets-tmp/proot-arm64 assets-tmp/aurora-arm64 app/src/main/assets/
+          cp assets-tmp/rootfs.tar.gz app/src/main/assets/
+          ls -la app/src/main/assets/
+
+      - name: Build APK
+        env:
+          APP_VERSION: ${{ github.ref_name }}
+        run: |
+          gradle assembleRelease --no-daemon
+          ls -la app/build/outputs/apk/release/
+
+      - name: Rename artifacts
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/aurora-android-${GITHUB_REF_NAME}.apk"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-android-apk
+          path: dist/*.apk
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          generate_release_notes: true
