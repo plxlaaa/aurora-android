@@ -14,7 +14,7 @@ import java.util.zip.GZIPInputStream
 object EnvManager {
 
     /** Bump when bundled assets change to force re-materialization. */
-    const val ENV_VERSION = "1"
+    const val ENV_VERSION = "2"
 
     const val AURORA_PORT = 8718
     const val AURORA_BASE_URL = "http://127.0.0.1:$AURORA_PORT"
@@ -45,7 +45,7 @@ object EnvManager {
         rootfs.mkdirs()
 
         // 1. Extract Ubuntu rootfs (the heavy step).
-        extractAsset(ctx, "assets/rootfs.tar.gz", rootfs, onProgress, 5, 75)
+        extractStream(openRootfsStream(ctx), rootfs, onProgress, 5, 75)
 
         // 2. Release proot (static binary) into the private bin dir.
         onProgress(Progress("Installing proot", 80))
@@ -78,32 +78,39 @@ object EnvManager {
         target.setReadable(true, false)
     }
 
-    private fun extractAsset(
-        ctx: Context,
-        assetPath: String,
+    /**
+     * Rootfs is shipped as split chunks (assets/rootfs.bin.00, .01, …):
+     * single 75MB APK entries have shown AssetManager.open() failures on
+     * some OEM ROMs; chunks of ~48MB are safe everywhere.
+     */
+    private fun openRootfsStream(ctx: Context): java.io.InputStream {
+        val names = ctx.assets.list("assets")
+            ?.filter { it.startsWith("rootfs.bin.") }
+            ?.sorted()
+            ?: emptyList()
+        if (names.isEmpty()) {
+            val listing = ctx.assets.list("assets")?.joinToString(",")
+            throw java.io.FileNotFoundException(
+                "no rootfs.bin.* chunks found (assets: ${listing?.take(200) ?: "none"})"
+            )
+        }
+        val streams = names.map { ctx.assets.open("assets/$it") }
+        return java.io.SequenceInputStream(java.util.Collections.enumeration(streams))
+    }
+
+    private fun extractStream(
+        source: java.io.InputStream,
         targetDir: File,
         onProgress: (Progress) -> Unit,
         fromPercent: Int,
         toPercent: Int,
     ) {
-        // Size hint for progress reporting.
-        var totalBytes = -1L
-        runCatching {
-            ctx.assets.openFd(assetPath).use { totalBytes = it.length }
-        }
         var copied = 0L
         var lastReported = -1
 
-        // AGP decompresses .gz assets and renames foo.tar.gz -> foo.tar,
-        // so the asset may exist under either name depending on the
-        // build chain — try the exact name first, then without .gz.
-        val raw = try {
-            ctx.assets.open(assetPath)
-        } catch (e: Exception) {
-            ctx.assets.open(assetPath.removeSuffix(".gz"))
-        }
-        raw.use { stream0 ->
-            // Sniff the gzip magic bytes and adapt.
+        source.use { stream0 ->
+            // The concatenated stream is the original gzip payload; sniff
+            // magic bytes to stay robust if it ships as plain tar.
             val buffered = stream0.buffered(1 shl 16)
             buffered.mark(2)
             val isGzip = buffered.read() == 0x1f && buffered.read() == 0x8b
@@ -128,13 +135,12 @@ object EnvManager {
                                 outFile.setExecutable(true, false)
                             }
                         }
-                        if (totalBytes > 0) {
-                            copied += entry.size
-                            val pct = (fromPercent + (copied * (toPercent - fromPercent) / totalBytes)).toInt()
-                            if (pct != lastReported) {
-                                lastReported = pct
-                                onProgress(Progress("Extracting Ubuntu base", pct.coerceIn(fromPercent, toPercent)))
-                            }
+                        // Coarse progress: +1% per 1.2MB of tar payload.
+                        copied += entry.size
+                        val pct = fromPercent + (copied / 1_200_000L).toInt()
+                        if (pct != lastReported) {
+                            lastReported = pct
+                            onProgress(Progress("Extracting Ubuntu base", pct.coerceIn(fromPercent, toPercent)))
                         }
                     }
                 }

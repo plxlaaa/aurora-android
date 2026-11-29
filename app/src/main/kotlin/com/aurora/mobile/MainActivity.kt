@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
                         bootError = "Backend did not come up in time. Check environment log in menu."
                     }
                 } catch (e: Exception) {
-                    bootError = "Environment setup failed: ${e.message}"
+                    bootError = "Environment setup failed: ${e.javaClass.simpleName}: ${e.message}"
                 }
             }
         }
