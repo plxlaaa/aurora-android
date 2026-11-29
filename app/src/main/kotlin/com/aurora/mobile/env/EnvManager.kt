@@ -14,7 +14,7 @@ import java.util.zip.GZIPInputStream
 object EnvManager {
 
     /** Bump when bundled assets change to force re-materialization. */
-    const val ENV_VERSION = "4"
+    const val ENV_VERSION = "5"
 
     const val AURORA_PORT = 8718
     const val AURORA_BASE_URL = "http://127.0.0.1:$AURORA_PORT"
@@ -91,6 +91,25 @@ object EnvManager {
         ctx.getSharedPreferences("env", Context.MODE_PRIVATE).edit().clear().apply()
         rootfsDir(ctx).deleteRecursively()
         binDir(ctx).deleteRecursively()
+    }
+
+    /**
+     * Re-release the bin-dir binaries without touching the rootfs (fast
+     * self-heal path for upgrades / interrupted materializations).
+     */
+    fun reReleaseBins(ctx: Context) {
+        binDir(ctx).mkdirs()
+        releaseAsset(ctx, "proot-arm64", prootBin(ctx))
+        releaseAsset(ctx, "aurora-arm64", auroraBin(ctx))
+        releaseAsset(ctx, "libtalloc.so.2", File(binDir(ctx), "libtalloc.so.2"))
+        releaseAsset(ctx, "libandroid-shmem.so", File(binDir(ctx), "libandroid-shmem.so"))
+    }
+
+    /** Fallback exec layout: aurora inside the rootfs (guest-local path). */
+    fun ensureAuroraInRootfs(ctx: Context) {
+        val f = File(rootfsDir(ctx), "usr/local/bin/aurora")
+        f.parentFile?.mkdirs()
+        releaseAsset(ctx, "aurora-arm64", f)
     }
 
     private fun releaseAsset(ctx: Context, assetPath: String, target: File) {
