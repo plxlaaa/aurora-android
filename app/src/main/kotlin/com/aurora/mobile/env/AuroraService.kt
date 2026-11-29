@@ -96,7 +96,10 @@ class AuroraService : Service() {
                         "-b", "/dev",
                         "-b", "/proc",
                         "-b", "/sys",
-                        aurora.absolutePath,
+                        // Guest-side path! proot resolves the program inside
+                        // the rootfs; a host absolute path would not exist
+                        // in the guest namespace.
+                        "/usr/local/bin/aurora",
                         "serve",
                         "--addr", "127.0.0.1:${EnvManager.AURORA_PORT}",
                         "--work", "/root/workspace",
@@ -104,7 +107,8 @@ class AuroraService : Service() {
                 )
                 redirectErrorStream(true)
             }
-            .directory(filesDir)
+            // CWD inside the rootfs so proot can map it (no chdir warning).
+            .directory(File(rootfs, "root/workspace"))
             .start()
 
         // Drain stdout/stderr so the pipe never blocks, keep a ring buffer.
