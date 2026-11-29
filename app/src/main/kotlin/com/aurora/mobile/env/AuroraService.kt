@@ -111,6 +111,10 @@ class AuroraService : Service() {
                         "-b", "/dev",
                         "-b", "/proc",
                         "-b", "/sys",
+                        // aurora lives beside proot in the app bin dir
+                        // (proven execable — proot itself runs from there)
+                        // and is bind-mounted to its canonical guest path.
+                        "-b", "${aurora.absolutePath}:/usr/local/bin/aurora",
                         // Guest-side path! proot resolves the program inside
                         // the rootfs; a host absolute path would not exist
                         // in the guest namespace.

@@ -22,7 +22,15 @@ object EnvManager {
     fun rootfsDir(ctx: Context): File = File(ctx.filesDir, "rootfs")
     fun binDir(ctx: Context): File = File(ctx.filesDir, "bin")
     fun prootBin(ctx: Context): File = File(binDir(ctx), "proot")
-    fun auroraBin(ctx: Context): File = File(rootfsDir(ctx), "usr/local/bin/aurora")
+
+    /**
+     * The aurora binary lives next to proot in the app-private bin dir
+     * (exec semantics identical to proot itself) and is bind-mounted into
+     * the guest at /usr/local/bin/aurora at spawn time — files deep inside
+     * the extracted rootfs have shown Permission denied on execve on
+     * some devices.
+     */
+    fun auroraBin(ctx: Context): File = File(binDir(ctx), "aurora")
 
     data class Progress(val stage: String, val percent: Int)
 
@@ -54,7 +62,8 @@ object EnvManager {
         releaseAsset(ctx, "libtalloc.so.2", File(binDir(ctx), "libtalloc.so.2"))
         releaseAsset(ctx, "libandroid-shmem.so", File(binDir(ctx), "libandroid-shmem.so"))
 
-        // 3. Release the aurora server binary inside the rootfs.
+        // 3. Release the aurora server binary next to proot; it is bind
+        // mounted into the guest at spawn time.
         onProgress(Progress("Installing aurora", 88))
         releaseAsset(ctx, "aurora-arm64", auroraBin(ctx))
 
@@ -88,8 +97,8 @@ object EnvManager {
         ctx.assets.open(assetPath).use { input ->
             target.outputStream().use { out -> input.copyTo(out) }
         }
-        target.setExecutable(true, false)
-        target.setReadable(true, false)
+        target.setExecutable(true, true)
+        target.setReadable(true, true)
     }
 
     /**
