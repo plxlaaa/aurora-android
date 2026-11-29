@@ -1,6 +1,5 @@
 package com.aurora.mobile.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -44,8 +43,12 @@ private val LightScheme = lightColorScheme(
     error = Color(0xFFCF222E),
 )
 
+/**
+ * Aurora ships a fixed dark terminal theme: the teal-on-ink look is part of
+ * the product identity, independent of the system light/dark setting.
+ */
 @Composable
-fun AuroraTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun AuroraTheme(dark: Boolean = true, content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = if (dark) DarkScheme else LightScheme,
         content = content,

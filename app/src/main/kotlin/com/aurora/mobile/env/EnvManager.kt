@@ -94,10 +94,17 @@ object EnvManager {
         var copied = 0L
         var lastReported = -1
 
-        ctx.assets.open(assetPath).use { raw ->
-            // AGP may ship the asset already decompressed (rootfs.tar);
-            // sniff the gzip magic bytes and adapt.
-            val buffered = raw.buffered(1 shl 16)
+        // AGP decompresses .gz assets and renames foo.tar.gz -> foo.tar,
+        // so the asset may exist under either name depending on the
+        // build chain — try the exact name first, then without .gz.
+        val raw = try {
+            ctx.assets.open(assetPath)
+        } catch (e: Exception) {
+            ctx.assets.open(assetPath.removeSuffix(".gz"))
+        }
+        raw.use { stream0 ->
+            // Sniff the gzip magic bytes and adapt.
+            val buffered = stream0.buffered(1 shl 16)
             buffered.mark(2)
             val isGzip = buffered.read() == 0x1f && buffered.read() == 0x8b
             buffered.reset()
