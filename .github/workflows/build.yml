@@ -69,7 +69,8 @@ jobs:
         env:
           APP_VERSION: ${{ github.ref_name }}
         run: |
-          gradle assembleRelease --no-daemon
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
           ls -la app/build/outputs/apk/release/
 
       - name: Rename artifacts
