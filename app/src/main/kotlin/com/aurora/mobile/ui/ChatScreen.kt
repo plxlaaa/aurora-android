@@ -27,6 +27,7 @@ import com.aurora.mobile.api.AuroraClient
 import com.aurora.mobile.api.ChatEvent
 import com.aurora.mobile.env.AuroraService
 import com.aurora.mobile.env.EnvManager
+import com.aurora.mobile.env.SettingsStorage
 import com.aurora.mobile.ui.theme.Danger
 import com.aurora.mobile.ui.theme.Ok
 import com.aurora.mobile.ui.theme.Teal
@@ -60,7 +61,7 @@ fun ChatScreen(
     var messages by remember { mutableStateOf(listOf<UiMessage>()) }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var model by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf(SettingsStorage.load(activity).model) }
     var menuOpen by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<Updater.UpdateInfo?>(null) }
     var updateProgress by remember { mutableStateOf(-1) }
@@ -78,6 +79,12 @@ fun ChatScreen(
                 messages = restored.map { (role, text) -> UiMessage(role, text) }
             }
             client.status()?.let { model = it.model }
+        }
+        if (!SettingsStorage.hasApiKey(activity)) {
+            messages = messages + UiMessage(
+                "error",
+                "No API key yet — open Settings (⋮ menu) and fill in your provider details.",
+            )
         }
     }
 

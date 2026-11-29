@@ -76,6 +76,14 @@ class AuroraService : Service() {
             appendLog("ERROR: environment binaries missing; run repair")
             return
         }
+        // The app owns the settings (SharedPreferences); the backend gets
+        // them injected as env vars on every start. Also remove any stale
+        // keystore left inside the rootfs by older app versions — the
+        // keystore takes precedence over env in aurora's config lookup.
+        val staleEnv = File(rootfs, "root/.config/aurora/.env")
+        if (staleEnv.exists()) staleEnv.delete()
+        val cfg = SettingsStorage.load(this)
+
         appendLog("spawning aurora serve via proot…")
         process = ProcessBuilder()
             .apply {
@@ -86,6 +94,10 @@ class AuroraService : Service() {
                     put("PROOT_NO_SECCOMP", "1")
                     put("PROOT_TMP_DIR", filesDir.absolutePath)
                     put("AURORA_VERSION", versionName())
+                    // App-owned settings injected into the backend.
+                    put("AURORA_API_KEY", cfg.apiKey)
+                    put("AURORA_BASE_URL", cfg.baseUrl)
+                    put("AURORA_MODEL", cfg.model)
                 }
                 command(
                     listOf(
@@ -163,6 +175,18 @@ class AuroraService : Service() {
         fun start(context: Context) {
             val intent = Intent(context, AuroraService::class.java)
             context.startForegroundService(intent)
+        }
+
+        /** Kill and respawn the backend so new env-injected settings apply. */
+        fun restart(context: Context) {
+            instance?.let { svc ->
+                svc.process?.destroy()
+                svc.process = null
+                svc.restarts = 0
+                svc.spawnAurora()
+            } ?: run {
+                start(context)
+            }
         }
 
         fun stop(context: Context) {
