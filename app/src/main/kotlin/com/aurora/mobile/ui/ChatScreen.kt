@@ -362,13 +362,29 @@ fun ChatScreen(
             onDismissRequest = { showLog = false },
             title = { Text("Environment log") },
             text = {
-                val log = AuroraService.snapshotLog().takeLast(120)
+                val log = AuroraService.snapshotLog().takeLast(100)
+                val crash = com.aurora.mobile.env.CrashStore.snapshot(activity)
                 Column(
                     Modifier
-                        .heightIn(max = 360.dp)
+                        .heightIn(max = 400.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    log.forEachIndexed { i, line ->
+                    if (crash.isNotEmpty()) {
+                        Text("Last crash:", fontSize = 11.sp, color = Danger, fontWeight = FontWeight.SemiBold)
+                        crash.forEach { line ->
+                            Text(
+                                line,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = Danger,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Text("Process log:", fontSize = 11.sp, color = TextDim)
+                    log.forEach { line ->
                         Text(
                             line,
                             fontSize = 10.sp,
@@ -376,7 +392,7 @@ fun ChatScreen(
                             color = if (line.contains("ERROR", true)) Danger else TextDim,
                         )
                     }
-                    if (log.isEmpty()) Text("(empty)", color = TextDim)
+                    if (log.isEmpty() && crash.isEmpty()) Text("(empty)", color = TextDim)
                 }
             },
             confirmButton = {

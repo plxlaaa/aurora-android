@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.aurora.mobile.env.CrashStore.install(this)
         val client = AuroraClient()
 
         setContent {

@@ -90,9 +90,12 @@ class AuroraService : Service() {
                 command(
                     listOf(
                         proot.absolutePath,
-                        "-R", rootfs.absolutePath,
+                        // -r (plain rootfs) instead of -R: old static proot
+                        // builds reject -R; binds are passed explicitly.
+                        "-r", rootfs.absolutePath,
                         "-b", "/dev",
                         "-b", "/proc",
+                        "-b", "/sys",
                         aurora.absolutePath,
                         "serve",
                         "--addr", "127.0.0.1:${EnvManager.AURORA_PORT}",

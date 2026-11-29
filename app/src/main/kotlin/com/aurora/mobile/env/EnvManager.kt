@@ -59,6 +59,14 @@ object EnvManager {
         File(rootfs, "root/workspace").mkdirs()
         File(rootfs, "tmp").mkdirs()
 
+        // 5. DNS: Android has no /etc/resolv.conf for proot to bind, so
+        // write public resolvers into the guest; without this the aurora
+        // server inside proot cannot resolve API domains.
+        File(rootfs, "etc").mkdirs()
+        File(rootfs, "etc/resolv.conf").writeText(
+            "nameserver 223.5.5.5\nnameserver 119.29.29.29\nnameserver 8.8.8.8\n"
+        )
+
         prefs.edit().putString("env_version", ENV_VERSION).apply()
         onProgress(Progress("Environment ready", 100))
     }
