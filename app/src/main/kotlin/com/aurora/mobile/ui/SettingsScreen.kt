@@ -19,7 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(client: AuroraClient, onBack: () -> Unit) {
+fun SettingsScreen(client: AuroraClient, serverReady: Boolean, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var baseUrl by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
@@ -29,7 +29,10 @@ fun SettingsScreen(client: AuroraClient, onBack: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    // (Re)load once the backend is up; before that the form stays blank
+    // with the "still starting" hint above.
+    LaunchedEffect(serverReady) {
+        if (!serverReady) return@LaunchedEffect
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             client.getConfig()
         }?.let { cfg ->
@@ -50,6 +53,14 @@ fun SettingsScreen(client: AuroraClient, onBack: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "back") }
             Text("Settings", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        }
+        if (!serverReady) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "⚠ Local environment is still starting (or failed to start). The form below reads the last saved config; changes apply once the backend is up. Repair via ⋮ Environment log in the chat screen.",
+                fontSize = 12.sp,
+                color = TextDim,
+            )
         }
         Spacer(Modifier.height(8.dp))
         Text(

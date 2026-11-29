@@ -49,11 +49,11 @@ object EnvManager {
 
         // 2. Release proot (static binary) into the private bin dir.
         onProgress(Progress("Installing proot", 80))
-        releaseAsset(ctx, "assets/proot-arm64", prootBin(ctx))
+        releaseAsset(ctx, "proot-arm64", prootBin(ctx))
 
         // 3. Release the aurora server binary inside the rootfs.
         onProgress(Progress("Installing aurora", 88))
-        releaseAsset(ctx, "assets/aurora-arm64", auroraBin(ctx))
+        releaseAsset(ctx, "aurora-arm64", auroraBin(ctx))
 
         // 4. Workspace dir + root defaults.
         File(rootfs, "root/workspace").mkdirs()
@@ -79,22 +79,24 @@ object EnvManager {
     }
 
     /**
-     * Rootfs is shipped as split chunks (assets/rootfs.bin.00, .01, …):
-     * single 75MB APK entries have shown AssetManager.open() failures on
-     * some OEM ROMs; chunks of ~48MB are safe everywhere.
+     * Rootfs is shipped as split chunks (rootfs.bin.00, .01, …) at the
+     * assets root: single 75MB APK entries have shown AssetManager.open()
+     * failures on some OEM ROMs; chunks of ~48MB are safe everywhere.
+     * NOTE: AssetManager paths are relative to the assets root — no
+     * "assets/" prefix (that's the APK zip folder name, not the namespace).
      */
     private fun openRootfsStream(ctx: Context): java.io.InputStream {
-        val names = ctx.assets.list("assets")
+        val names = ctx.assets.list("")
             ?.filter { it.startsWith("rootfs.bin.") }
             ?.sorted()
             ?: emptyList()
         if (names.isEmpty()) {
-            val listing = ctx.assets.list("assets")?.joinToString(",")
+            val listing = ctx.assets.list("")?.joinToString(",")
             throw java.io.FileNotFoundException(
-                "no rootfs.bin.* chunks found (assets: ${listing?.take(200) ?: "none"})"
+                "no rootfs.bin.* chunks found (root: ${listing?.take(300) ?: "none"})"
             )
         }
-        val streams = names.map { ctx.assets.open("assets/$it") }
+        val streams = names.map { ctx.assets.open(it) }
         return java.io.SequenceInputStream(java.util.Collections.enumeration(streams))
     }
 

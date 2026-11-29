@@ -19,7 +19,6 @@ import com.aurora.mobile.api.AuroraClient
 import com.aurora.mobile.env.AuroraService
 import com.aurora.mobile.env.EnvManager
 import com.aurora.mobile.ui.ChatScreen
-import com.aurora.mobile.ui.BootScreen
 import com.aurora.mobile.ui.SettingsScreen
 import com.aurora.mobile.ui.theme.AuroraTheme
 import kotlinx.coroutines.delay
@@ -27,7 +26,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
-    enum class Stage { Boot, Chat, Settings }
+    enum class Stage { Chat, Settings }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,46 +43,53 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun AppRoot(client: AuroraClient) {
-        var stage by remember { mutableStateOf(Stage.Boot) }
-        var bootError by remember { mutableStateOf<String?>(null) }
+        var stage by remember { mutableStateOf(Stage.Chat) }
         var serverReady by remember { mutableStateOf(false) }
+        var bootMsg by remember { mutableStateOf("Preparing local environment…") }
+        var bootPct by remember { mutableStateOf(-1) }
 
-        // Boot sequence: materialize env -> start service -> wait for health.
+        // The UI comes up immediately; the Ubuntu environment materializes
+        // and the backend starts in the background. Chat stays usable for
+        // browsing/settings while boot runs.
         LaunchedEffect(Unit) {
             val activity = this@MainActivity
             lifecycleScope.launch {
                 try {
-                    EnvManager.ensureEnvironment(activity) { }
+                    EnvManager.ensureEnvironment(activity) { p ->
+                        bootMsg = p.stage
+                        bootPct = p.percent
+                    }
+                    bootMsg = "Starting local backend…"
+                    bootPct = -1
                     AuroraService.start(activity)
                     var up = false
-                    for (i in 1..60) { // up to ~60s on first run
+                    for (i in 1..90) { // up to ~90s
                         if (client.health()) {
                             up = true
                             break
                         }
                         delay(1_000)
                     }
-                    if (up) {
-                        serverReady = true
-                        stage = Stage.Chat
-                    } else {
-                        bootError = "Backend did not come up in time. Check environment log in menu."
-                    }
+                    serverReady = up
+                    bootMsg = if (up) "" else "Backend did not come up in time — try ⋮ Environment log."
                 } catch (e: Exception) {
-                    bootError = "Environment setup failed: ${e.javaClass.simpleName}: ${e.message}"
+                    serverReady = false
+                    bootMsg = "Setup failed: ${e.javaClass.simpleName}: ${e.message}"
                 }
             }
         }
 
         when (stage) {
-            Stage.Boot -> BootScreen(bootError)
             Stage.Chat -> ChatScreen(
                 client = client,
                 serverReady = serverReady,
+                bootMsg = bootMsg,
+                bootPct = bootPct,
                 onOpenSettings = { stage = Stage.Settings },
             )
             Stage.Settings -> SettingsScreen(
                 client = client,
+                serverReady = serverReady,
                 onBack = { stage = Stage.Chat },
             )
         }

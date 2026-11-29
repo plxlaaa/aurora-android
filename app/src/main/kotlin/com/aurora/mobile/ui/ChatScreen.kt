@@ -36,28 +36,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
-// Boot screen
-// ---------------------------------------------------------------------------
-
-@Composable
-fun BootScreen(error: String?) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Aurora", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Teal)
-            Spacer(Modifier.height(8.dp))
-            Text("starting local Ubuntu environment…", fontSize = 13.sp, color = TextDim)
-            if (error != null) {
-                Spacer(Modifier.height(20.dp))
-                Text(error, fontSize = 13.sp, color = Danger, modifier = Modifier.padding(24.dp))
-            } else {
-                Spacer(Modifier.height(20.dp))
-                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Chat
 // ---------------------------------------------------------------------------
 
@@ -72,6 +50,8 @@ data class UiMessage(
 fun ChatScreen(
     client: AuroraClient,
     serverReady: Boolean,
+    bootMsg: String,
+    bootPct: Int,
     onOpenSettings: () -> Unit,
 ) {
     val activity = LocalContext.current as MainActivity
@@ -225,6 +205,42 @@ fun ChatScreen(
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant, thickness = 0.7.dp)
 
+        // Boot status strip: shown until the local backend is ready.
+        if (bootMsg.isNotEmpty()) {
+            val isFailure = bootMsg.startsWith("Setup failed") || bootMsg.startsWith("Backend did not")
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isFailure) {
+                        Text("⚠ ", color = Danger, fontSize = 12.sp)
+                    }
+                    Text(
+                        bootMsg,
+                        fontSize = 12.sp,
+                        color = if (isFailure) Danger else TextDim,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                if (!isFailure) {
+                    if (bootPct >= 0) {
+                        LinearProgressIndicator(
+                            { bootPct / 100f },
+                            Modifier.fillMaxWidth().height(3.dp),
+                        )
+                    } else {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
+                    }
+                } else {
+                    Text(
+                        "You can still configure settings — apply after repair via ⋮ Environment log.",
+                        fontSize = 11.sp,
+                        color = TextDim,
+                    )
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant, thickness = 0.7.dp)
+        }
+
         // Messages
         LazyColumn(
             state = listState,
@@ -255,7 +271,12 @@ fun ChatScreen(
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Ask Aurora anything…", color = TextDim) },
+                placeholder = {
+                    Text(
+                        if (serverReady) "Ask Aurora anything…" else "Local environment starting…",
+                        color = TextDim,
+                    )
+                },
                 maxLines = 5,
                 enabled = serverReady && !busy,
                 shape = RoundedCornerShape(14.dp),
