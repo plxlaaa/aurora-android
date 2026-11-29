@@ -16,7 +16,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      # NOTE: ubuntu-latest ships a preinstalled Android SDK at ANDROID_HOME;
+      # android-actions/setup-android@v3 currently breaks on the runner's
+      # Node 24, so we rely on the preinstalled toolchain instead.
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" | head -5
+          ls "$ANDROID_HOME/build-tools" | head -5
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
       - uses: actions/setup-go@v5
         with:
