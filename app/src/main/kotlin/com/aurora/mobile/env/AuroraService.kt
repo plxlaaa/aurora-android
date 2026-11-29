@@ -94,6 +94,9 @@ class AuroraService : Service() {
                     put("PROOT_NO_SECCOMP", "1")
                     put("PROOT_TMP_DIR", filesDir.absolutePath)
                     put("AURORA_VERSION", versionName())
+                    // proot (bionic build) resolves its .so deps from the
+                    // app-private bin dir.
+                    put("LD_LIBRARY_PATH", EnvManager.binDir(this@AuroraService).absolutePath)
                     // App-owned settings injected into the backend.
                     put("AURORA_API_KEY", cfg.apiKey)
                     put("AURORA_BASE_URL", cfg.baseUrl)

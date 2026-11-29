@@ -50,10 +50,22 @@ jobs:
             -o ../assets-tmp/aurora-arm64 ./cmd/aurora
           file ../assets-tmp/aurora-arm64
 
-      - name: Fetch proot (static aarch64)
+      - name: Fetch proot (Termux 5.1.107, built for Android bionic)
         run: |
-          curl -sL --max-time 60 -o assets-tmp/proot-arm64 \
-            "https://cdn.jsdelivr.net/gh/proot-me/proot-static-build@master/static/proot-arm64"
+          # Termux packages are built with the NDK against bionic, patched
+          # for modern kernels — far newer than the 2019 static builds.
+          curl -sL --max-time 120 -o proot.deb \
+            "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.102_aarch64.deb"
+          curl -sL --max-time 60 -o talloc.deb \
+            "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb"
+          curl -sL --max-time 60 -o shmem.deb \
+            "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb"
+          dpkg-deb -x proot.deb proot-x
+          dpkg-deb -x talloc.deb talloc-x
+          dpkg-deb -x shmem.deb shmem-x
+          cp proot-x/data/data/com.termux/files/usr/bin/proot assets-tmp/proot-arm64
+          cp talloc-x/data/data/com.termux/files/usr/lib/libtalloc.so.2 assets-tmp/
+          cp shmem-x/data/data/com.termux/files/usr/lib/libandroid-shmem.so assets-tmp/
           file assets-tmp/proot-arm64
 
       - name: Fetch Ubuntu base rootfs (22.04 arm64)
@@ -73,7 +85,8 @@ jobs:
       - name: Stage assets into APK
         run: |
           mkdir -p app/src/main/assets
-          cp assets-tmp/proot-arm64 assets-tmp/aurora-arm64 assets-tmp/ca-bundle.pem app/src/main/assets/
+          cp assets-tmp/proot-arm64 assets-tmp/aurora-arm64 assets-tmp/ca-bundle.pem \
+             assets-tmp/libtalloc.so.2 assets-tmp/libandroid-shmem.so app/src/main/assets/
           cp assets-tmp/rootfs.bin.* app/src/main/assets/
           ls -la app/src/main/assets/
 

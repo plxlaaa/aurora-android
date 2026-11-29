@@ -14,7 +14,7 @@ import java.util.zip.GZIPInputStream
 object EnvManager {
 
     /** Bump when bundled assets change to force re-materialization. */
-    const val ENV_VERSION = "3"
+    const val ENV_VERSION = "4"
 
     const val AURORA_PORT = 8718
     const val AURORA_BASE_URL = "http://127.0.0.1:$AURORA_PORT"
@@ -47,9 +47,12 @@ object EnvManager {
         // 1. Extract Ubuntu rootfs (the heavy step).
         extractStream(openRootfsStream(ctx), rootfs, onProgress, 5, 75)
 
-        // 2. Release proot (static binary) into the private bin dir.
+        // 2. Release proot (Termux-maintained 5.1.107, built for Android
+        // bionic) plus its runtime libraries into the private bin dir.
         onProgress(Progress("Installing proot", 80))
         releaseAsset(ctx, "proot-arm64", prootBin(ctx))
+        releaseAsset(ctx, "libtalloc.so.2", File(binDir(ctx), "libtalloc.so.2"))
+        releaseAsset(ctx, "libandroid-shmem.so", File(binDir(ctx), "libandroid-shmem.so"))
 
         // 3. Release the aurora server binary inside the rootfs.
         onProgress(Progress("Installing aurora", 88))
