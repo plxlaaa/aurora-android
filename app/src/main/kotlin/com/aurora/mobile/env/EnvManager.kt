@@ -14,7 +14,7 @@ import java.util.zip.GZIPInputStream
 object EnvManager {
 
     /** Bump when bundled assets change to force re-materialization. */
-    const val ENV_VERSION = "2"
+    const val ENV_VERSION = "3"
 
     const val AURORA_PORT = 8718
     const val AURORA_BASE_URL = "http://127.0.0.1:$AURORA_PORT"
@@ -59,13 +59,16 @@ object EnvManager {
         File(rootfs, "root/workspace").mkdirs()
         File(rootfs, "tmp").mkdirs()
 
-        // 5. DNS: Android has no /etc/resolv.conf for proot to bind, so
-        // write public resolvers into the guest; without this the aurora
-        // server inside proot cannot resolve API domains.
+        // 5. DNS + CA certificates: Android has no /etc/resolv.conf for
+        // proot to bind, and ubuntu-base ships no CA bundle — without
+        // both, the guest can neither resolve nor trust API domains.
         File(rootfs, "etc").mkdirs()
         File(rootfs, "etc/resolv.conf").writeText(
             "nameserver 223.5.5.5\nnameserver 119.29.29.29\nnameserver 8.8.8.8\n"
         )
+        val caDir = File(rootfs, "etc/ssl/certs")
+        caDir.mkdirs()
+        releaseAsset(ctx, "ca-bundle.pem", File(caDir, "ca-certificates.crt"))
 
         prefs.edit().putString("env_version", ENV_VERSION).apply()
         onProgress(Progress("Environment ready", 100))

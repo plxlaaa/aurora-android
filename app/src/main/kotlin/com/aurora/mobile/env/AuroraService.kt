@@ -149,21 +149,37 @@ class AuroraService : Service() {
         }
     }
 
-    private fun versionName(): String =
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "dev"
-
     private fun appendLog(line: String) {
+        // Collapse repeated proot syscall warnings so the log stays
+        // readable on device (unknown-syscall spam otherwise floods it).
+        if (line.contains("unknown syscall")) {
+            syscallWarns++
+            if (syscallWarns == 1) {
+                offerLog("proot warning: unknown syscall (repeats suppressed)")
+            } else if (syscallWarns % 50 == 0) {
+                offerLog("… unknown syscall ×$syscallWarns")
+            }
+            return
+        }
+        offerLog(line)
+    }
+
+    private fun offerLog(line: String) {
         logBuffer.offer(line)
         while (logBuffer.size > LOG_LINES) logBuffer.poll()
         android.util.Log.i("Aurora", line)
     }
 
+    private fun versionName(): String =
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "dev"
+
     companion object {
         private const val CHANNEL_ID = "aurora_service"
         private const val NOTIFY_ID = 1
-        private const val MAX_RESTARTS = 3
+        private const val MAX_RESTARTS = 8
         private const val LOG_LINES = 300
         private val logBuffer = ArrayBlockingQueue<String>(LOG_LINES)
+        @Volatile private var syscallWarns = 0
 
         @Volatile var instance: AuroraService? = null
             private set

@@ -63,12 +63,17 @@ jobs:
           # Split into ~48MB chunks: some OEM AssetManagers fail to open
           # single very large APK entries.
           split -b 48M -d assets-tmp/rootfs.tar.gz assets-tmp/rootfs.bin.
+          # Mozilla CA bundle: ubuntu-base ships no CA certificates, and
+          # the guest needs TLS trust for upstream API calls.
+          curl -sL --max-time 60 -o assets-tmp/ca-bundle.pem \
+            "https://curl.se/ca/cacert.pem"
+          grep -c "BEGIN CERTIFICATE" assets-tmp/ca-bundle.pem
           ls -la assets-tmp/
 
       - name: Stage assets into APK
         run: |
           mkdir -p app/src/main/assets
-          cp assets-tmp/proot-arm64 assets-tmp/aurora-arm64 app/src/main/assets/
+          cp assets-tmp/proot-arm64 assets-tmp/aurora-arm64 assets-tmp/ca-bundle.pem app/src/main/assets/
           cp assets-tmp/rootfs.bin.* app/src/main/assets/
           ls -la app/src/main/assets/
 
