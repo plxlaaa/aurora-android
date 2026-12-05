@@ -18,11 +18,33 @@ android {
         versionName = (System.getenv("APP_VERSION") ?: "1.0.0")
     }
 
+    signingConfigs {
+        // Fixed release keystore via env (CI injects from secrets) so every
+        // build signs identically — the runner's debug keystore is random
+        // per build, which made MIUI reject upgrades with a signature
+        // conflict. Local builds without the env fall back to debug.
+        create("release") {
+            val ksPath = System.getenv("AURORA_KEYSTORE_PATH")
+            val ksPass = System.getenv("AURORA_KEYSTORE_PASSWORD")
+            if (ksPath != null && File(ksPath).exists() && !ksPass.isNullOrBlank()) {
+                storeFile = File(ksPath)
+                storePassword = ksPass
+                keyAlias = System.getenv("AURORA_KEY_ALIAS") ?: "aurora"
+                keyPassword = ksPass
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Sign release with the debug key so sideload works out of the box.
-            signingConfig = signingConfigs.getByName("debug")
+            val ksPath = System.getenv("AURORA_KEYSTORE_PATH")
+            val ksPass = System.getenv("AURORA_KEYSTORE_PASSWORD")
+            val fixed = ksPath != null && File(ksPath).exists() && !ksPass.isNullOrBlank()
+            // Fixed keystore when provided; debug key otherwise so local
+            // sideload builds still work out of the box.
+            signingConfig = if (fixed) signingConfigs.getByName("release")
+                            else signingConfigs.getByName("debug")
         }
     }
     compileOptions {

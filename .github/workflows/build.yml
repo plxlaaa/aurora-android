@@ -100,7 +100,15 @@ jobs:
       - name: Build APK
         env:
           APP_VERSION: ${{ github.ref_name }}
+          AURORA_KEYSTORE_PATH: ${{ github.workspace }}/aurora-release.keystore
+          AURORA_KEYSTORE_PASSWORD: ${{ secrets.AURORA_KEYSTORE_PASSWORD }}
+          AURORA_KEY_ALIAS: ${{ secrets.AURORA_KEY_ALIAS }}
         run: |
+          # Fixed signing identity: decode the release keystore from
+          # secrets so every build signs identically (the runner debug
+          # keystore is random per build and broke upgrades).
+          echo -n "$AURORA_KEYSTORE_B64" | base64 -d > aurora-release.keystore
+          ls -la aurora-release.keystore
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
           ls -la app/build/outputs/apk/release/
