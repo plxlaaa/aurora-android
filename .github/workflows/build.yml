@@ -50,16 +50,23 @@ jobs:
             -o ../assets-tmp/aurora-arm64 ./cmd/aurora
           file ../assets-tmp/aurora-arm64
 
-      - name: Fetch proot (Termux 5.1.107, built for Android bionic)
+      - name: Fetch proot (Termux, built for Android bionic)
         run: |
           # Termux packages are built with the NDK against bionic, patched
           # for modern kernels — far newer than the 2019 static builds.
-          curl -sL --max-time 120 -o proot.deb \
-            "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.102_aarch64.deb"
-          curl -sL --max-time 60 -o talloc.deb \
-            "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb"
-          curl -sL --max-time 60 -o shmem.deb \
-            "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb"
+          # Resolve current filenames from the repo index: hardcoded
+          # versions break when Termux supersedes a package (5.1.107.102
+          # vanished and 404'd CI).
+          IDX="https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-aarch64/Packages"
+          curl -sL --max-time 90 -o /tmp/idx "$IDX"
+          PROOT_DEB=$(grep -A 8 '^Package: proot$' /tmp/idx | grep '^Filename:' | awk '{print $2}')
+          TALLOC_DEB=$(grep -A 8 '^Package: libtalloc$' /tmp/idx | grep '^Filename:' | awk '{print $2}')
+          SHMEM_DEB=$(grep -A 8 '^Package: libandroid-shmem$' /tmp/idx | grep '^Filename:' | awk '{print $2}')
+          echo "proot=$PROOT_DEB talloc=$TALLOC_DEB shmem=$SHMEM_DEB"
+          test -n "$PROOT_DEB" -a -n "$TALLOC_DEB" -a -n "$SHMEM_DEB"
+          curl -sL --max-time 120 -o proot.deb "https://packages.termux.dev/apt/termux-main/$PROOT_DEB"
+          curl -sL --max-time 60 -o talloc.deb "https://packages.termux.dev/apt/termux-main/$TALLOC_DEB"
+          curl -sL --max-time 60 -o shmem.deb "https://packages.termux.dev/apt/termux-main/$SHMEM_DEB"
           dpkg-deb -x proot.deb proot-x
           dpkg-deb -x talloc.deb talloc-x
           dpkg-deb -x shmem.deb shmem-x
