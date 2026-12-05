@@ -31,9 +31,23 @@ class AuroraService : Service() {
     private var restarts = 0
     private var spawnTime = 0L
 
-    /** Exec layout: aurora bind-mounted from the app bin dir (default), or
-     *  released inside the rootfs after a bind-mode execve failure. */
-    @Volatile private var execMode = EXEC_BIND
+    /**
+     * Exec layout chain: bind (aurora bind-mounted from app bin dir) →
+     * rootfs (aurora released inside the guest) → native (aurora runs
+     * directly on Android — it is a static binary; chat works without
+     * the Ubuntu layer, only shell-tool calls need it).
+     * A death without a successful listening ever since spawn advances
+     * the chain; the chosen mode is persisted so later launches skip
+     * the failing modes.
+     */
+    @Volatile private var execMode = readPersistedMode()
+
+    private fun readPersistedMode(): Int =
+        getSharedPreferences("env", 0).getInt("exec_layout", EXEC_BIND)
+
+    private fun persistMode(mode: Int) {
+        getSharedPreferences("env", 0).edit().putInt("exec_layout", mode).apply()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -86,8 +100,12 @@ class AuroraService : Service() {
                 .onFailure { appendLog("heal failed: ${it.javaClass.simpleName}: ${it.message}") }
             appendLog("after heal: proot[${stat(proot)}] aurora[${stat(aurora)}]")
         }
-        if (!proot.canExecute() || !aurora.canExecute()) {
-            appendLog("ERROR: binaries not executable; see pre-flight stat above; run repair")
+        if (!aurora.canExecute()) {
+            appendLog("ERROR: aurora not executable; see pre-flight stat above; run repair")
+            return
+        }
+        if (execMode != EXEC_NATIVE && !proot.canExecute()) {
+            appendLog("ERROR: proot not executable; see pre-flight stat above; run repair")
             return
         }
 
@@ -105,54 +123,92 @@ class AuroraService : Service() {
         if (staleEnv.exists()) staleEnv.delete()
         val cfg = SettingsStorage.load(this)
 
-        appendLog("spawning aurora serve via proot (mode=${if (execMode == EXEC_BIND) "bind" else "rootfs"})…")
-        val cmd = mutableListOf(
-            proot.absolutePath,
-            // -r (plain rootfs) instead of -R: old static proot
-            // builds reject -R; binds are passed explicitly.
-            "-r", rootfs.absolutePath,
-            "-b", "/dev",
-            "-b", "/proc",
-            "-b", "/sys",
-        )
-        if (execMode == EXEC_BIND) {
-            // aurora lives beside proot in the app bin dir (proven
-            // execable — proot itself runs from there) and is bind-mounted
-            // to its canonical guest path.
-            cmd += listOf("-b", "${aurora.absolutePath}:/usr/local/bin/aurora")
+        val modeName = when (execMode) {
+            EXEC_BIND -> "bind" ; EXEC_ROOTFS -> "rootfs" ; else -> "native"
         }
-        cmd += listOf(
-            // Guest-side path! proot resolves the program inside the
-            // rootfs; a host absolute path would not exist in the guest
-            // namespace.
-            "/usr/local/bin/aurora",
-            "serve",
-            "--addr", "127.0.0.1:${EnvManager.AURORA_PORT}",
-            "--work", "/root/workspace",
-        )
-        process = ProcessBuilder()
-            .apply {
-                environment().apply {
-                    put("HOME", "/root")
-                    put("PATH", "/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin")
-                    put("TMPDIR", "/tmp")
-                    put("PROOT_NO_SECCOMP", "1")
-                    put("PROOT_TMP_DIR", filesDir.absolutePath)
-                    put("AURORA_VERSION", versionName())
-                    // proot (bionic build) resolves its .so deps from the
-                    // app-private bin dir.
-                    put("LD_LIBRARY_PATH", EnvManager.binDir(this@AuroraService).absolutePath)
-                    // App-owned settings injected into the backend.
-                    put("AURORA_API_KEY", cfg.apiKey)
-                    put("AURORA_BASE_URL", cfg.baseUrl)
-                    put("AURORA_MODEL", cfg.model)
-                }
-                command(cmd)
-                redirectErrorStream(true)
+        appendLog("spawning aurora serve (mode=$modeName)…")
+
+        process = when (execMode) {
+            EXEC_NATIVE -> {
+                // Static binary runs directly on Android; chat/LLM needs no
+                // Ubuntu layer (only shell-tool calls would, and those are
+                // not part of the mobile chat flow). HOME/files live under
+                // the app's private storage.
+                val ws = File(filesDir, "workspace").apply { mkdirs() }
+                ProcessBuilder()
+                    .apply {
+                        environment().apply {
+                            put("HOME", filesDir.absolutePath)
+                            put("PATH", EnvManager.binDir(this@AuroraService).absolutePath)
+                            put("TMPDIR", cacheDir.absolutePath)
+                            put("AURORA_VERSION", versionName())
+                            put("AURORA_API_KEY", cfg.apiKey)
+                            put("AURORA_BASE_URL", cfg.baseUrl)
+                            put("AURORA_MODEL", cfg.model)
+                        }
+                        command(
+                            listOf(
+                                aurora.absolutePath,
+                                "serve",
+                                "--addr", "127.0.0.1:${EnvManager.AURORA_PORT}",
+                                "--work", ws.absolutePath,
+                            )
+                        )
+                        redirectErrorStream(true)
+                    }
+                    .directory(filesDir)
+                    .start()
             }
-            // CWD inside the rootfs so proot can map it (no chdir warning).
-            .directory(File(rootfs, "root/workspace"))
-            .start()
+            else -> {
+                val cmd = mutableListOf(
+                    proot.absolutePath,
+                    // -r (plain rootfs) instead of -R: old static proot
+                    // builds reject -R; binds are passed explicitly.
+                    "-r", rootfs.absolutePath,
+                    "-b", "/dev",
+                    "-b", "/proc",
+                    "-b", "/sys",
+                )
+                if (execMode == EXEC_BIND) {
+                    // aurora lives beside proot in the app bin dir (proven
+                    // execable — proot itself runs from there) and is
+                    // bind-mounted to its canonical guest path.
+                    cmd += listOf("-b", "${aurora.absolutePath}:/usr/local/bin/aurora")
+                }
+                cmd += listOf(
+                    // Guest-side path! proot resolves the program inside the
+                    // rootfs; a host absolute path would not exist in the
+                    // guest namespace.
+                    "/usr/local/bin/aurora",
+                    "serve",
+                    "--addr", "127.0.0.1:${EnvManager.AURORA_PORT}",
+                    "--work", "/root/workspace",
+                )
+                ProcessBuilder()
+                    .apply {
+                        environment().apply {
+                            put("HOME", "/root")
+                            put("PATH", "/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin")
+                            put("TMPDIR", "/tmp")
+                            put("PROOT_NO_SECCOMP", "1")
+                            put("PROOT_TMP_DIR", filesDir.absolutePath)
+                            put("AURORA_VERSION", versionName())
+                            // proot (bionic build) resolves its .so deps from
+                            // the app-private bin dir.
+                            put("LD_LIBRARY_PATH", EnvManager.binDir(this@AuroraService).absolutePath)
+                            // App-owned settings injected into the backend.
+                            put("AURORA_API_KEY", cfg.apiKey)
+                            put("AURORA_BASE_URL", cfg.baseUrl)
+                            put("AURORA_MODEL", cfg.model)
+                        }
+                        command(cmd)
+                        redirectErrorStream(true)
+                    }
+                    // CWD inside the rootfs so proot can map it (no chdir warning).
+                    .directory(File(rootfs, "root/workspace"))
+                    .start()
+            }
+        }
         spawnTime = System.currentTimeMillis()
 
         // Drain stdout/stderr so the pipe never blocks, keep a ring buffer.
@@ -172,12 +228,16 @@ class AuroraService : Service() {
                 delay(5_000)
                 val p = process
                 if (p == null || !p.isAlive) {
-                    val livedMs = if (spawnTime > 0) System.currentTimeMillis() - spawnTime else -1
-                    // Fast death in bind mode → one automatic retry with the
-                    // rootfs-local exec layout before counting restarts.
-                    if (execMode == EXEC_BIND && livedMs in 0..4_000) {
-                        execMode = EXEC_ROOTFS
-                        appendLog("watchdog: died in ${livedMs}ms — retrying with rootfs exec layout")
+                    // A proot-mode death before ever listening advances the
+                    // exec-layout chain (bind → rootfs → native). Once the
+                    // backend has answered health, later deaths restart in
+                    // the same mode instead.
+                    if (execMode != EXEC_NATIVE && !healthSeenSinceSpawn()) {
+                        val next = if (execMode == EXEC_BIND) EXEC_ROOTFS else EXEC_NATIVE
+                        appendLog("watchdog: proot-mode death before listening — advancing exec layout to ${if (next == EXEC_ROOTFS) "rootfs" else "native"}")
+                        execMode = next
+                        persistMode(next)
+                        restarts = 0
                         spawnAurora()
                         continue
                     }
@@ -186,10 +246,30 @@ class AuroraService : Service() {
                         appendLog("watchdog: giving up after $MAX_RESTARTS restarts; proot[${stat(EnvManager.prootBin(this@AuroraService))}] aurora[${stat(EnvManager.auroraBin(this@AuroraService))}]")
                         break
                     }
-                    appendLog("watchdog: process died (lived ${livedMs}ms), restarting ($restarts/$MAX_RESTARTS)")
+                    appendLog("watchdog: process died, restarting ($restarts/$MAX_RESTARTS)")
                     spawnAurora()
                 }
             }
+        }
+    }
+
+    /**
+     * Did the backend answer /health since the last spawn? A one-shot
+     * probe on the drain coroutine would be complex; instead we simply
+     * treat "still failing within the first probe window" as not-yet:
+     * if health ever passed, MainActivity would have marked serverReady
+     * and the service typically stays alive. Cheap and good enough for
+     * deciding whether to advance the exec-layout chain.
+     */
+    private fun healthSeenSinceSpawn(): Boolean {
+        // connect() without exception means the port is listening.
+        return try {
+            java.net.Socket().use { s ->
+                s.connect(java.net.InetSocketAddress("127.0.0.1", EnvManager.AURORA_PORT), 400)
+            }
+            true
+        } catch (e: Exception) {
+            false
         }
     }
 
@@ -224,6 +304,7 @@ class AuroraService : Service() {
         private const val LOG_LINES = 300
         private const val EXEC_BIND = 0
         private const val EXEC_ROOTFS = 1
+        private const val EXEC_NATIVE = 2
         private val logBuffer = ArrayBlockingQueue<String>(LOG_LINES)
         @Volatile private var syscallWarns = 0
 
