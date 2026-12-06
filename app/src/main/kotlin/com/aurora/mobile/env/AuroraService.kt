@@ -39,11 +39,14 @@ class AuroraService : Service() {
      * A death without a successful listening ever since spawn advances
      * the chain; the chosen mode is persisted so later launches skip
      * the failing modes.
+     * NOTE: initialized in onCreate — field initializers run during
+     * construction, BEFORE the service context is attached, so calling
+     * getSharedPreferences there crashed the app on launch.
      */
-    @Volatile private var execMode = readPersistedMode()
+    @Volatile private var execMode = EXEC_BIND
 
-    private fun readPersistedMode(): Int =
-        getSharedPreferences("env", 0).getInt("exec_layout", EXEC_BIND)
+    private fun readPersistedMode(ctx: android.content.Context): Int =
+        ctx.getSharedPreferences("env", 0).getInt("exec_layout", EXEC_BIND)
 
     private fun persistMode(mode: Int) {
         getSharedPreferences("env", 0).edit().putInt("exec_layout", mode).apply()
@@ -54,6 +57,7 @@ class AuroraService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        execMode = readPersistedMode(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
