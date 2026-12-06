@@ -237,6 +237,12 @@ class AuroraService : Service() {
                 delay(5_000)
                 val p = process
                 if (p == null || !p.isAlive) {
+                    // Exit forensics: a signal death has no Go-level output
+                    // (no panic/stack) — the encoded exit value is the only
+                    // evidence. bash convention: 128+n for signal n
+                    // (137=SIGKILL, 139=SIGSEGV, 159=SIGSYS/seccomp).
+                    val code = try { p?.exitValue() } catch (e: IllegalThreadStateException) { null }
+                    appendLog("process exited: code=$code")
                     // A proot-mode death before ever listening advances the
                     // exec-layout chain (bind → rootfs → native). Once the
                     // backend has answered health, later deaths restart in

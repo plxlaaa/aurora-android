@@ -369,7 +369,7 @@ fun ChatScreen(
             onDismissRequest = { showLog = false },
             title = { Text("Environment log") },
             text = {
-                val log = AuroraService.snapshotLog().takeLast(100)
+                val log = AuroraService.snapshotLog().takeLast(300)
                 val crash = com.aurora.mobile.env.CrashStore.snapshot(activity)
                 Column(
                     Modifier
@@ -407,7 +407,7 @@ fun ChatScreen(
                     TextButton({
                         // One-tap copy: crash + process log, exactly what's
                         // shown — makes bug reports one paste away.
-                        val log = AuroraService.snapshotLog().takeLast(100)
+                        val log = AuroraService.snapshotLog().takeLast(300)
                         val crash = com.aurora.mobile.env.CrashStore.snapshot(activity)
                         val text = buildString {
                             if (crash.isNotEmpty()) {
