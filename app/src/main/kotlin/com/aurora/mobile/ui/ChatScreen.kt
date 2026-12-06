@@ -403,16 +403,37 @@ fun ChatScreen(
                 }
             },
             confirmButton = {
-                TextButton({
-                    showLog = false
-                    ioScope.launch(Dispatchers.IO) {
-                        // Repair: re-materialize environment and restart service.
-                        EnvManager.reset(activity)
-                        AuroraService.stop(activity)
-                        EnvManager.ensureEnvironment(activity) {}
-                        AuroraService.start(activity)
-                    }
-                }) { Text("Repair env") }
+                Row {
+                    TextButton({
+                        // One-tap copy: crash + process log, exactly what's
+                        // shown — makes bug reports one paste away.
+                        val log = AuroraService.snapshotLog().takeLast(100)
+                        val crash = com.aurora.mobile.env.CrashStore.snapshot(activity)
+                        val text = buildString {
+                            if (crash.isNotEmpty()) {
+                                append("Last crash:\n")
+                                crash.forEach { append(it).append('\n') }
+                                append("\n")
+                            }
+                            append("Process log:\n")
+                            log.forEach { append(it).append('\n') }
+                        }
+                        val cm = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                            as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("aurora-log", text))
+                        android.widget.Toast.makeText(activity, "Log copied", android.widget.Toast.LENGTH_SHORT).show()
+                    }) { Text("Copy log") }
+                    TextButton({
+                        showLog = false
+                        ioScope.launch(Dispatchers.IO) {
+                            // Repair: re-materialize environment and restart service.
+                            EnvManager.reset(activity)
+                            AuroraService.stop(activity)
+                            EnvManager.ensureEnvironment(activity) {}
+                            AuroraService.start(activity)
+                        }
+                    }) { Text("Repair env") }
+                }
             },
             dismissButton = { TextButton({ showLog = false }) { Text("Close") } },
         )
