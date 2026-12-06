@@ -137,7 +137,11 @@ class AuroraService : Service() {
                 // Static binary runs directly on Android; chat/LLM needs no
                 // Ubuntu layer (only shell-tool calls would, and those are
                 // not part of the mobile chat flow). HOME/files live under
-                // the app's private storage.
+                // the app's private storage. SSL_CERT_FILE: Go's x509 does
+                // not know Android's CA path — point it at our bundle.
+                if (!EnvManager.caBundleBin(this).exists()) {
+                    runCatching { EnvManager.releaseCaBundle(this) }
+                }
                 val ws = File(filesDir, "workspace").apply { mkdirs() }
                 ProcessBuilder()
                     .apply {
@@ -145,6 +149,7 @@ class AuroraService : Service() {
                             put("HOME", filesDir.absolutePath)
                             put("PATH", EnvManager.binDir(this@AuroraService).absolutePath)
                             put("TMPDIR", cacheDir.absolutePath)
+                            put("SSL_CERT_FILE", EnvManager.caBundleBin(this@AuroraService).absolutePath)
                             put("AURORA_VERSION", versionName())
                             put("AURORA_API_KEY", cfg.apiKey)
                             put("AURORA_BASE_URL", cfg.baseUrl)

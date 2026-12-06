@@ -61,6 +61,7 @@ object EnvManager {
         releaseAsset(ctx, "proot-arm64", prootBin(ctx))
         releaseAsset(ctx, "libtalloc.so.2", File(binDir(ctx), "libtalloc.so.2"))
         releaseAsset(ctx, "libandroid-shmem.so", File(binDir(ctx), "libandroid-shmem.so"))
+        releaseCaBundle(ctx)
 
         // 3. Release the aurora server binary next to proot; it is bind
         // mounted into the guest at spawn time.
@@ -103,6 +104,19 @@ object EnvManager {
         releaseAsset(ctx, "aurora-arm64", auroraBin(ctx))
         releaseAsset(ctx, "libtalloc.so.2", File(binDir(ctx), "libtalloc.so.2"))
         releaseAsset(ctx, "libandroid-shmem.so", File(binDir(ctx), "libandroid-shmem.so"))
+        releaseCaBundle(ctx)
+    }
+
+    /**
+     * CA bundle for the native exec mode: Go's crypto/x509 does not know
+     * Android's /system/etc/security/cacerts path, so a bare static binary
+     * would fail every TLS handshake with "certificate signed by unknown
+     * authority". The service points SSL_CERT_FILE at this copy.
+     */
+    fun caBundleBin(ctx: Context): File = File(binDir(ctx), "ca-bundle.pem")
+
+    fun releaseCaBundle(ctx: Context) {
+        releaseAsset(ctx, "ca-bundle.pem", caBundleBin(ctx))
     }
 
     /** Fallback exec layout: aurora inside the rootfs (guest-local path). */
